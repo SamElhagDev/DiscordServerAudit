@@ -1,0 +1,77 @@
+# Drafts the GitHub Release for a new version as soon as it lands on main.
+#
+# Runs when a push to main changes CHANGELOG.md (in practice, when a release PR merges). The version is
+# the newest "## X.Y.Z (date)" heading in CHANGELOG.md, since this repo has no VERSION file: the deploy
+# takes the version from the tag. That section becomes the notes of a draft release vX.Y.Z targeting
+# main, or refreshes the notes if the draft already exists. A version that is already published is
+# left alone.
+#
+# A draft starts nothing. Publishing it from the Releases page creates the tag on main and starts
+# deploy.yml. This workflow never publishes, and it runs only trusted code from main.
+name: Release draft
+
+on:
+  push:
+    branches: [ "main" ]
+    paths: [ "CHANGELOG.md" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create and edit draft releases
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Draft release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Read version and release notes
+      id: notes
+      run: |
+        # The first "## X.Y.Z" heading is the newest version.
+        version="$(tr -d '\r' < CHANGELOG.md | sed -nE 's/^## ([0-9]+\.[0-9]+\.[0-9]+)( .*)?$/\1/p' | head -n 1)"
+        if [[ -z "$version" ]]; then echo "CHANGELOG.md has no '## X.Y.Z' heading" >&2; exit 1; fi
+
+        # That section, up to the next "## ". Wrapped lines are joined, since release notes show every
+        # line break.
+        tr -d '\r' < CHANGELOG.md | awk -v v="$version" '
+          index($0, "## " v " ") == 1 || $0 == "## " v { f = 1; next }
+          f && /^## / { exit }
+          f { print }' | awk '
+          /^$/ || /^#/ { if (buf != "") print buf; buf = ""; print; next }
+          /^- / { if (buf != "") print buf; buf = $0; next }
+          { sub(/^ +/, ""); buf = (buf == "" ? $0 : buf " " $0) }
+          END { if (buf != "") print buf }' | sed '/./,$!d' > "$RUNNER_TEMP/notes.md"
+
+        if [[ ! -s "$RUNNER_TEMP/notes.md" ]]; then echo "The '## $version' section of CHANGELOG.md is empty" >&2; exit 1; fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Create or update the draft
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        VERSION: ${{ steps.notes.outputs.version }}
+      run: |
+        tag="v$VERSION"
+        notes="$RUNNER_TEMP/notes.md"
+        if draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)"; then
+          if [[ "$draft" == "true" ]]; then
+            gh release edit "$tag" --title "$tag" --notes-file "$notes" --target main
+            echo "Updated the draft for $tag." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$tag is already published; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          fi
+        elif gh api "repos/$GH_REPO/git/ref/tags/$tag" --silent 2>/dev/null; then
+          echo "::warning::Tag $tag exists without a release; not drafting one. Add a new version to CHANGELOG.md."
+        else
+          gh release create "$tag" --draft --target main --title "$tag" --notes-file "$notes"
+          echo "Drafted $tag. Publish it from the Releases page to deploy." >> "$GITHUB_STEP_SUMMARY"
+        fi

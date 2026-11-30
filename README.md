@@ -532,7 +532,8 @@ utils/
 tests/                    Standard-library unittest suite
 scripts/verify_backoff.py Offline check that the reconnect backoff cap holds
 specs/                    Spec Kit feature docs (001–007): spec, plan, research, and tasks per feature
-.github/workflows/        ci.yml (lint + tests on PRs and main), deploy.yml (release deploys)
+.github/workflows/        ci.yml (lint + tests on PRs and main), release-draft.yml (drafts releases from
+                          CHANGELOG.md), deploy.yml (release deploys)
 .github/dependabot.yml    Weekly grouped updates for pip and GitHub Actions
 CHANGELOG.md              Release notes for every version
 ```
@@ -573,15 +574,18 @@ The bot runs on a self-hosted Windows runner as a Windows Scheduled Task, and **
 |---|---|---|---|
 | `ci.yml` (**Build and test**) | GitHub-hosted Ubuntu | Every pull request and push to `main` | Python 3.10, flake8 (syntax errors and undefined names fail the build), and the unit tests |
 | `deploy.yml` | GitHub-hosted, then the self-hosted runner | A GitHub Release is published, or a manual run with a tag | Packages the tag and deploys it to the bot host, with backup and automatic rollback |
+| `release-draft.yml` | GitHub-hosted Ubuntu | A push to `main` that changes `CHANGELOG.md`, or a manual run | Drafts (or refreshes) the release for the newest version in `CHANGELOG.md`. Never publishes |
 | Dependabot | — | Weekly | One grouped pull request each for pip and GitHub Actions; security updates arrive as soon as an advisory is published |
 
 CI runs on GitHub's runners, so code from a pull request never runs on the bot host. `main` is protected by a ruleset: changes land only through pull requests that pass **Build and test**. Every action is pinned to a commit SHA, tokens are read-only, and the deploy job runs in a `production` environment that only accepts `main` and `v*` tags.
 
 ### Cutting a release
 
-1. Open a pull request that adds the new version's section to `CHANGELOG.md` (Semantic Versioning, as described at the top of that file), and merge it once **Build and test** passes.
-2. Create a release on GitHub with a new tag `vX.Y.Z` on `main`, and paste the changelog section as the notes.
-3. Publishing the release starts **Deploy**. The version shown at startup and in the `!help` footer comes from the tag.
+1. Open a pull request that adds a `## X.Y.Z (date)` section at the top of `CHANGELOG.md` (Semantic Versioning, as described at the top of that file), and merge it once **Build and test** passes.
+2. **Release draft** sees the new version on `main` and creates a **draft** release `vX.Y.Z` targeting `main`, with that section as its notes. Later changes to the section, before the release is published, refresh the draft. A draft deploys nothing.
+3. On the **Releases** page, edit the draft and click **Publish release**. That creates the tag on `main` and starts **Deploy**. The version shown at startup and in the `!help` footer comes from the tag.
+
+If the draft is missing (for example, the changelog section is empty), the **Release draft** run says why. Fix the changelog in a PR, or run the workflow by hand from **Actions → Release draft**.
 
 To redeploy or roll back, run **Deploy** from the Actions tab and enter an existing tag.
 

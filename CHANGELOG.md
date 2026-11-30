@@ -4,6 +4,16 @@ All notable changes to DiscordServerAudit. Versions follow [Semantic Versioning]
 for a bot: a major version removes or renames commands or config keys (or needs a manual migration), a minor
 version adds commands or features, and a patch fixes something.
 
+## 1.0.1 (2026-11-29)
+
+Release drafts are now automatic. Nothing in the bot changes.
+
+### Releases
+
+- **Release drafts:** when a new version's section lands on `main` in `CHANGELOG.md`, `release-draft.yml`
+  drafts its GitHub Release `vX.Y.Z` with that section as the notes, and refreshes the draft if the section
+  changes before it is published. A draft deploys nothing: publishing it is still the step that deploys.
+
 ## 1.0.0 (2026-11-29)
 
 The first versioned release. It covers the bot as it stands after seven feature specs (`specs/001`–`007`),
