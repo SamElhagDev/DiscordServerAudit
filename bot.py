@@ -7,7 +7,8 @@ import time
 import discord
 from discord.ext import commands
 
-__version__ = os.environ.get("DiscordServerAudit_VERSION", "1.0.0")
+# Set by the deploy workflow from the release tag (v1.2.3 -> 1.2.3); local runs report a dev build.
+__version__ = os.environ.get("DiscordServerAudit_VERSION", "0.0.0-dev")
 
 # ---------------------------------------------------------------------------
 # Logging — configured first so every module's logger picks up the handlers
