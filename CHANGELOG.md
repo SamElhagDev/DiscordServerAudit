@@ -4,6 +4,20 @@ All notable changes to DiscordServerAudit. Versions follow [Semantic Versioning]
 for a bot: a major version removes or renames commands or config keys (or needs a manual migration), a minor
 version adds commands or features, and a patch fixes something.
 
+## 1.0.2 (2026-11-29)
+
+Much broader unit tests. Nothing in the bot changes.
+
+### Tests
+
+- **Coverage:** the suite grows from 291 to 595 tests, and line coverage of `cogs/`, `utils/`, `database/`,
+  and `config.py` rises from 27% to 99%. Every cog now has tests: fact-check, stats, natural language
+  (all 70 `!ask` actions), messaging, bulk tasks, both audits, info, admin, and game rules.
+- **Database:** stats reads, the activity write path, audit runs, the fact-check context store, and the
+  schema migrations run against a throwaway SQLite file, the same way the context tests already did.
+- **Still standard library:** the tests need no new dependency, and CI runs them unchanged with
+  `python -m unittest discover -s tests -t .`.
+
 ## 1.0.1 (2026-11-29)
 
 Release drafts are now automatic. Nothing in the bot changes.
