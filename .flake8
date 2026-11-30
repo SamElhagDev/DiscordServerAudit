@@ -1,0 +1,3 @@
+[flake8]
+# Keeps a local `flake8 .` from linting the virtual environment and caches. CI passes its own rule flags.
+exclude = .git,.venv,venv,__pycache__,logs

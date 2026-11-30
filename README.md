@@ -1,5 +1,10 @@
 # Discord Admin Bot
 
+[![CI](https://github.com/SamElhagDev/DiscordServerAudit/actions/workflows/ci.yml/badge.svg)](https://github.com/SamElhagDev/DiscordServerAudit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SamElhagDev/DiscordServerAudit)](https://github.com/SamElhagDev/DiscordServerAudit/releases/latest)
+[![Python 3.10](https://img.shields.io/badge/python-3.10-blue)](#1-install-dependencies)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 A Discord bot for bulk automation, messaging and moderation, security audits, server health recommendations, activity analytics, natural language server management, and AI-powered fact-checking that understands the surrounding conversation.
 
 ## Features
@@ -13,6 +18,7 @@ A Discord bot for bulk automation, messaging and moderation, security audits, se
 - **Natural Language** — Describe admin tasks in plain English (via `!ask`), review an AI-generated multi-step plan with destructive steps flagged, then confirm to run it. Supports 70 actions spanning messaging, moderation, channel/role management, raid response, voice control, info queries, and emoji creation
 - **Fact-Check** — React to any message with a configurable emoji to get an AI fact-check of its text, images, and link previews, with per-claim verdicts, an overall verdict, detailed analysis, and web sources from Google Search grounding
 - **Context-Aware Retrieval** — Fact-checks draw on locally stored server history through three tiers (recent messages, SQLite FTS5 keyword search, and Gemini-embedding semantic search), so references to older messages resolve even when they share no words with the message being checked
+- **Game Rules** — Per-game rulebook Q&A (`/gamerules`) over Gemini File Search: answers come only from the uploaded rulebooks, cite the passages they used, and the rulebooks themselves can be downloaded — see [Game Rules](#game-rules)
 - **AI-Powered** — Gemini provides audit action plans, server trend insights, natural language command planning, fact-checks, and embeddings
 - **Scheduled** — Security audits, server audits, member snapshots, and daily stats rollups run automatically; last-run times are stored in SQLite, so restarts don't reset schedules
 - **Role-gated** — Admin, moderation, audit, and natural language commands require a single configured admin role, with no bypass for the server owner. Stats dashboards and the fact-check reaction are open to all members — see [Access control](#access-control)
@@ -113,10 +119,11 @@ On startup the bot creates or migrates its SQLite database (`bot.db` in the work
 | `DiscordServerAudit_AUDIT_CHANNEL_ID` | Overrides `audit_channel_id` |
 | `DiscordServerAudit_PREFIX` | Overrides `bot.prefix` |
 | `DiscordServerAudit_FACTCHECK_EMOJI` | Overrides `factcheck.emoji` |
+| `DiscordServerAudit_USER_ROLE` | Overrides `user_role` (the role admitted to `/gamerules`) |
 | `DiscordServerAudit_DB_PATH` | SQLite database path (default: `bot.db` in the working directory) |
 | `DiscordServerAudit_APP_ROOT` | Directory that holds `logs/` (default: the directory containing `bot.py`) |
 | `DiscordServerAudit_LOG_FILE` | Log file name (default: `DiscordServerAudit.log`) |
-| `DiscordServerAudit_VERSION` | Version string shown at startup and in the help footer (default: `1.0.0`) |
+| `DiscordServerAudit_VERSION` | Version shown at startup and in the help footer. Deploys set it from the release tag; local runs default to `0.0.0-dev` |
 
 Only these variables are read. Every other setting comes from `config.yaml`.
 
@@ -525,7 +532,9 @@ utils/
 tests/                    Standard-library unittest suite
 scripts/verify_backoff.py Offline check that the reconnect backoff cap holds
 specs/                    Spec Kit feature docs (001–007): spec, plan, research, and tasks per feature
-.github/workflows/        CI/CD: lint, test, and deploy to a self-hosted Windows runner
+.github/workflows/        ci.yml (lint + tests on PRs and main), deploy.yml (release deploys)
+.github/dependabot.yml    Weekly grouped updates for pip and GitHub Actions
+CHANGELOG.md              Release notes for every version
 ```
 
 ---
@@ -554,11 +563,47 @@ Feature specifications, plans, and task lists live in `specs/`, written with Spe
 
 ---
 
-## GitHub Actions Deployment
+## Releases and deployment
 
-The workflow (`.github/workflows/python-app.yml`) runs on every push to `main` on a self-hosted Windows runner and deploys the bot as a Windows Scheduled Task (same pattern as DiscordVoiceDatabase).
+The bot runs on a self-hosted Windows runner as a Windows Scheduled Task, and **only published releases deploy**. Pushing to `main` runs CI, not a deploy.
+
+### Workflows
+
+| Workflow | Runs on | Trigger | What it does |
+|---|---|---|---|
+| `ci.yml` (**Build and test**) | GitHub-hosted Ubuntu | Every pull request and push to `main` | Python 3.10, flake8 (syntax errors and undefined names fail the build), and the unit tests |
+| `deploy.yml` | GitHub-hosted, then the self-hosted runner | A GitHub Release is published, or a manual run with a tag | Packages the tag and deploys it to the bot host, with backup and automatic rollback |
+| Dependabot | — | Weekly | One grouped pull request each for pip and GitHub Actions; security updates arrive as soon as an advisory is published |
+
+CI runs on GitHub's runners, so code from a pull request never runs on the bot host. `main` is protected by a ruleset: changes land only through pull requests that pass **Build and test**. Every action is pinned to a commit SHA, tokens are read-only, and the deploy job runs in a `production` environment that only accepts `main` and `v*` tags.
+
+### Cutting a release
+
+1. Open a pull request that adds the new version's section to `CHANGELOG.md` (Semantic Versioning, as described at the top of that file), and merge it once **Build and test** passes.
+2. Create a release on GitHub with a new tag `vX.Y.Z` on `main`, and paste the changelog section as the notes.
+3. Publishing the release starts **Deploy**. The version shown at startup and in the `!help` footer comes from the tag.
+
+To redeploy or roll back, run **Deploy** from the Actions tab and enter an existing tag.
+
+### What a deploy does
+
+1. **Package** (GitHub-hosted): checks the tag is `vX.Y.Z`, zips the tag's tracked files (without `.github`), and hands the zip to the deploy job as a workflow artifact with its SHA-256. Nothing is attached to the release.
+2. **Deploy** (self-hosted, `production`), with no repository checkout and no repository token:
+   1. Downloads the zip and checks it against the package job's hash
+   2. Stops the Scheduled Task and any leftover `bot.py` process
+   3. Backs up the deployed source, the database (with its WAL files), and the running version to `C:\apps\DiscordServerAudit\previous`
+   4. Mirrors the release into `C:\apps\DiscordServerAudit\src` with robocopy, leaving `logs\` in place
+   5. Creates or updates the venv at `C:\apps\DiscordServerAudit\.venv`, rebuilding it with Python 3.10 if it's broken
+   6. Writes `C:\apps\DiscordServerAudit\run-bot.ps1`, the launcher the Scheduled Task runs
+   7. Sets the secrets, the database path, and the version as machine-level env vars via `setx /M`; a missing required secret fails the deploy
+   8. Re-registers and starts the `DiscordServerAudit` Scheduled Task (runs at startup under SYSTEM, restarts up to 5 times at 1-minute intervals, no time limit)
+   9. **Smoke test:** waits up to 3 minutes for the bot to log `DiscordServerAudit v<version>`, which it writes once it has logged in and loaded every cog
+   10. **Rollback:** if any step after the backup fails, restores the previous source, database, and version and restarts the bot. Messages recorded by the failed build in the minutes it ran are lost with its database changes.
+
+The database lives at `C:\apps\DiscordServerAudit\data\bot.db`, outside the deployed source folder. Unless `DiscordServerAudit_APP_ROOT` or `DiscordServerAudit_LOG_FILE` is set on the host, logs are written to `C:\apps\DiscordServerAudit\src\logs\DiscordServerAudit.log`.
 
 ### Required GitHub Secrets
+
 Set these under **Settings → Secrets and variables → Actions**:
 
 | Secret | Required | Description |
@@ -567,20 +612,15 @@ Set these under **Settings → Secrets and variables → Actions**:
 | `DiscordServerAudit_ADMIN_ROLE` | Yes | The admin role name (e.g. `Bot Admin`) |
 | `DiscordServerAudit_LOG_CHANNEL_ID` | Yes | Log channel ID |
 | `DiscordServerAudit_AUDIT_CHANNEL_ID` | Yes | Discord channel ID for audit results |
-| `DiscordServerAudit_GEMINI_KEY` | No | Google Gemini API key (enables AI features: fact-check, natural language, insights, audit action plans, semantic retrieval) |
+| `DiscordServerAudit_GEMINI_KEY` | No | Google Gemini API key (enables AI features: fact-check, natural language, insights, audit action plans, semantic retrieval, game rules) |
 | `DiscordServerAudit_FACTCHECK_EMOJI` | No | Custom emoji for fact-check trigger (default: magnifying glass) |
 | `DiscordServerAudit_PREFIX` | No | Bot command prefix (default: `!`) |
-| `DiscordServerAudit_VERSION` | No | Version string shown at startup and in help footer (default: `1.0.0`) |
+| `DiscordServerAudit_USER_ROLE` | No | Role admitted to `/gamerules` (default: `Rancher`) |
 
-The workflow also sets `DiscordServerAudit_DB_PATH` to `C:\apps\DiscordServerAudit\data\bot.db`, keeping the database outside the deployed source folder. It does not pass `DiscordServerAudit_LOG_FILE` or `DiscordServerAudit_APP_ROOT` to the running bot, so unless those are set on the host, logs are written to `C:\apps\DiscordServerAudit\src\logs\DiscordServerAudit.log`.
+The version is no longer a secret: it comes from the release tag.
 
-### What the workflow does
-1. Sets up Python 3.10 and installs `requirements.txt` plus flake8
-2. Lints with flake8 (syntax errors and undefined names fail the build)
-3. Runs the unit tests — a failure stops the job before anything is deployed
-4. Mirrors the source to `C:\apps\DiscordServerAudit\src` with robocopy (excluding `.git`, `.github`, `.venv`, and caches)
-5. Creates or updates the venv at `C:\apps\DiscordServerAudit\.venv`, rebuilding it with Python 3.10 if it's broken
-6. Writes `C:\apps\DiscordServerAudit\run-bot.ps1`, the launcher the Scheduled Task runs
-7. Sets the secrets as machine-level env vars via `setx /M`; a missing required secret fails the deploy
-8. Stops the running Scheduled Task and any leftover `bot.py` process
-9. Re-registers and starts the `DiscordServerAudit` Scheduled Task, which runs at startup under SYSTEM, restarts up to 5 times at 1-minute intervals on failure, and has no time limit
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Release notes for every version are in [CHANGELOG.md](CHANGELOG.md).
